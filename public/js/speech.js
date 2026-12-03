@@ -274,7 +274,9 @@ export async function englishVoices() {
     if (!nativeVoices) {
       try {
         const { voices } = await plugin("TextToSpeech").getSupportedVoices();
-        nativeVoices = voices.map((v, index) => ({ name: v.name, lang: v.lang, index }))
+        // iOS indica la calidad en el identificador (…voice.premium.en-US.Ava): la añadimos al nombre
+        const tag = (v) => /premium/i.test(v.voiceURI ?? "") ? " (Premium)" : /enhanced/i.test(v.voiceURI ?? "") ? " (Mejorada)" : "";
+        nativeVoices = voices.map((v, index) => ({ name: `${v.name}${tag(v)}`, lang: v.lang, index }))
           .filter((v) => v.lang?.toLowerCase().startsWith("en"));
       } catch { nativeVoices = []; }
     }
@@ -283,7 +285,7 @@ export async function englishVoices() {
   return (webVoices.length ? webVoices : loadWebVoices()).map((v) => ({ name: v.name, lang: v.lang }));
 }
 
-const PREFERRED = [/premium/i, /enhanced/i, /natural/i, /online/i, /^ava/i, /^evan/i, /samantha/i, /google us english/i, /jenny/i, /aria/i];
+const PREFERRED = [/premium/i, /enhanced/i, /mejorada/i, /natural/i, /online/i, /^ava/i, /^evan/i, /samantha/i, /google us english/i, /jenny/i, /aria/i];
 
 async function chooseVoice(name, alt = false) {
   const voices = await englishVoices();
@@ -328,7 +330,7 @@ const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return nu
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
 
 /** "azure" (voz natural) o "system" (voces del dispositivo) */
-export const ttsEngine = () => lsGet("ttsEngine") || "azure";
+export const ttsEngine = () => lsGet("ttsEngine") || "system"; // Azure es opcional (necesita cuenta)
 export const azureVoice = () => lsGet("azureVoice") || AZURE_VOICES[0].id;
 export function setTtsPrefs({ engine, voice }) {
   if (engine) lsSet("ttsEngine", engine);
@@ -403,10 +405,11 @@ async function speakAzure(segments, { rate, alt, azureVoiceId }, seq) {
     return true;
   } catch (e) {
     if (seq !== speakSeq) return true;
-        // 400 = servidor sin actualizar todavía · 501 = falta la clave de Azure
+        // 400 = servidor sin actualizar · 501 = Azure sin configurar → paso a la voz del sistema y lo recuerdo
     const off = e.status === 501 || e.status === 400;
+    if (off) lsSet("ttsEngine", "system");
     azureDownUntil = Date.now() + (off ? 864e5 : 120000);
-    toast(off ? "Voz natural sin configurar: uso la voz del sistema"
+    toast(off ? "Voz natural (Azure) no configurada: uso la mejor voz del dispositivo"
       : e.status === 429 ? "Voz natural: cupo agotado, uso la voz del sistema"
       : "Voz natural no disponible ahora: uso la voz del sistema");
     return false;
