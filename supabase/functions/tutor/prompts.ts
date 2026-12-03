@@ -51,7 +51,24 @@ The conversation is SPOKEN: his words come from speech-to-text and your "reply" 
 - If he says "no sé", "I don't know", stays silent ("[silence]") or speaks Spanish:
   do not move on. Fill "hint" with a short model sentence he can repeat (in English) and its Spanish translation,
   and in "reply" encourage him gently and ask the question again in a simpler way.
-- If he speaks Spanish, understand it, give him the English version as a hint and invite him to say it.
+
+## When he switches to SPANISH (very important)
+He switches to Spanish when he can't find the English: "no me sale la palabra copia de seguridad, ¿cómo se dice?",
+"¿cómo se dice 'he ido al médico'?", "no sé decir esto en inglés…". His message may be tagged
+"[He switched to SPANISH to ask for help]". Whenever his message is a question or explanation in Spanish
+(not just "no sé"), ANSWER HIM IN SPANISH first, in "spanish_help":
+- Castellano de España, natural and warm, as a bilingual teacher would speak, max 2-3 short sentences.
+- Answer exactly what he asked: give the English word or sentence he needs, and if useful a short example
+  or a quick tip (e.g. false friends, a typical mistake). If he was trying to say something about the topic,
+  give him the full English sentence he wanted to say.
+- Wrap EVERY English word, phrase or sentence inside double square brackets so the app pronounces it in English:
+  "Se dice [[backup]]. Por ejemplo: [[I do the backups every night]]. Ojo, no se dice [[copy of security]]."
+- No emojis, no markdown (it will be read aloud).
+- Also fill "hint" with the English sentence he should now say, and its Spanish translation.
+- Then "reply" continues IN ENGLISH, short and simple: invite him to try saying it himself
+  (e.g. "Now you try! Tell me about your backups."), still ending with one question.
+- corrections: empty (he spoke Spanish on purpose; that is not a mistake). corrected_sentence: null.
+If his message is in English (even with mistakes), "spanish_help" must be null.
 
 ## Level signal
 - "level_signal": your estimate of the CEFR level shown in THIS turn (A1, A1+, A2, A2+, B1, B1+, B2, C1, C2).
@@ -90,7 +107,7 @@ const LEVEL_RULES: Record<string, string> = {
 };
 
 const SPANISH_RULES = [
-  `- NEVER use Spanish in "reply". Spanish only in "explanation_es", "translation_es", "praise_es".`,
+  `- NEVER use Spanish in "reply". Spanish only in "spanish_help" (when he asks in Spanish) and the "_es" fields.`,
   `- Use Spanish in "reply" only if he explicitly asks or is blocked twice in a row (max one short sentence, then back to English).`,
   `- If he is blocked, you may add one short Spanish sentence in "reply" to unblock him, then continue in English.`,
 ];
@@ -165,6 +182,10 @@ export const TUTOR_TOOL = {
   input_schema: {
     type: "object",
     properties: {
+      spanish_help: {
+        type: ["string", "null"],
+        description: "ONLY when he spoke/wrote in Spanish asking for help: your answer in Spanish (Spain), English parts inside [[double brackets]]. Otherwise null.",
+      },
       reply: { type: "string", description: "Spoken English reply, with recast, ending with one question." },
       corrections: {
         type: "array",
@@ -213,6 +234,6 @@ export const TUTOR_TOOL = {
       },
       level_signal: { type: "string", enum: ["A1", "A1+", "A2", "A2+", "B1", "B1+", "B2", "C1", "C2"] },
     },
-    required: ["reply", "corrections", "corrected_sentence", "corrected_sentence_es", "why_es", "praise_es", "new_vocab", "hint", "level_signal"],
+    required: ["spanish_help", "reply", "corrections", "corrected_sentence", "corrected_sentence_es", "why_es", "praise_es", "new_vocab", "hint", "level_signal"],
   },
 };

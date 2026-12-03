@@ -41,12 +41,29 @@ const audioForm = (fields, blob) => {
 
 // Conversación
 export const startSession = (mode, topic, focus = null) => call({ action: "start", mode, topic, focus });
-export const sendText = (sessionId, text) => call({ action: "turn", session_id: sessionId, user_text: text });
-export const sendAudio = (sessionId, blob) => call(audioForm({ action: "turn", session_id: sessionId }, blob));
+export const sendText = (sessionId, text, lang = "en") => call({ action: "turn", session_id: sessionId, user_text: text, lang });
+export const sendAudio = (sessionId, blob, lang = "en") => call(audioForm({ action: "turn", session_id: sessionId, lang }, blob));
 export const endSession = (sessionId) => call({ action: "end", session_id: sessionId });
 
 // Voz → texto (Whisper)
-export const transcribe = (blob) => call(audioForm({ action: "transcribe" }, blob));
+export const transcribe = (blob, lang = "en") => call(audioForm({ action: "transcribe", lang }, blob));
+
+/** Voz natural (Azure): devuelve un Blob MP3. Lanza un Error con .status si falla. */
+export async function ttsAudio(segments, voice, rate) {
+  const { data } = await sb.auth.getSession();
+  const token = data.session?.access_token;
+  if (!token) throw Object.assign(new Error("Sesión caducada"), { status: 401 });
+  const res = await fetch(FN_URL, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, apikey: SUPABASE_ANON_KEY, "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "tts", segments, voice, rate }),
+  });
+  if (!res.ok) {
+    const out = await res.json().catch(() => ({}));
+    throw Object.assign(new Error(out.error ?? `Error ${res.status}`), { status: res.status });
+  }
+  return res.blob();
+}
 
 // Curso
 export const getLesson = (unit, regenerate = false) => call({ action: "lesson", unit, regenerate });

@@ -11,8 +11,10 @@
 //   check      { es, expected, said, grammar? }   → corrige una frase hablada (drills)
 //   listening  { level, topic }                   → genera un ejercicio de escucha
 //   answer     { exercise_id, index, answer }     → evalúa una respuesta de comprensión
+//   tts        { segments:[{lang,text}], voice, rate } → audio MP3 (voz natural de Azure)
 //
 // Secrets: ANTHROPIC_API_KEY (obligatorio), OPENAI_API_KEY (solo si usas Whisper),
+//          AZURE_SPEECH_KEY + AZURE_SPEECH_REGION (voz natural; plan F0 gratis),
 //          CLAUDE_MODEL (opcional), STT_MODEL (opcional)
 // =====================================================================
 
@@ -72,17 +74,18 @@ Deno.serve(async (req) => {
 
     switch (body.action) {
       case "start": return json(await startSession(sb, body));
-      case "turn": return json(await doTurn(sb, String(body.session_id), body.user_text, audio));
+      case "turn": return json(await doTurn(sb, String(body.session_id), body.user_text, audio, body.lang === "es" ? "es" : "en"));
       case "end": return json(await endSession(sb, String(body.session_id)));
       case "transcribe": {
         if (!audio) throw new HttpError(400, "Falta el audio");
         const profile = await getProfile(sb);
-        return json({ text: await transcribe(audio, profile.glossary ?? []) });
+        return json({ text: await transcribe(audio, profile.glossary ?? [], body.lang === "es" ? "es" : "en") });
       }
       case "lesson": return json(await getLesson(sb, body.unit as UnitSpec, Boolean(body.regenerate)));
       case "check": return json(await checkSentence(sb, body));
       case "listening": return json(await newListening(sb, String(body.level ?? "A2"), String(body.topic ?? "daily life")));
       case "answer": return json(await checkAnswer(sb, body));
+      case "tts": return await tts(body);
       default: throw new HttpError(400, "Acción desconocida");
     }
   } catch (e) {
@@ -114,14 +117,14 @@ async function startSession(sb: SupabaseClient, body: Record<string, Any>) {
   return { session_id: session.id, ...result };
 }
 
-async function doTurn(sb: SupabaseClient, sessionId: string, userText: string | undefined, audio: File | null) {
+async function doTurn(sb: SupabaseClient, sessionId: string, userText: string | undefined, audio: File | null, lang: "en" | "es") {
   const { data: session, error } = await sb.from("sessions").select("*").eq("id", sessionId).single();
   if (error || !session) throw new HttpError(404, "Sesión no encontrada");
   if (session.ended_at) throw new HttpError(400, "La sesión ya está cerrada");
 
   const profile = await getProfile(sb);
   let text = String(userText ?? "").trim();
-  if (audio) text = await transcribe(audio, profile.glossary ?? []);
+  if (audio) text = await transcribe(audio, profile.glossary ?? [], lang);
   if (!text) return { user_text: "", empty: true };
   text = text.slice(0, MAX_TEXT);
 
@@ -130,19 +133,20 @@ async function doTurn(sb: SupabaseClient, sessionId: string, userText: string | 
   const history = (hist ?? []).reverse().map((m) => ({
     role: m.role === "tutor" ? "assistant" : "user", content: m.text as string,
   }));
-  history.push({ role: "user", content: text });
+  // Si habló con el botón de español, se lo decimos a Sam para que le conteste en castellano
+  history.push({ role: "user", content: lang === "es" ? `[He switched to SPANISH to ask for help] ${text}` : text });
 
   const result = await tutorTurn(sb, profile, session.mode, session.topic ?? "", session.focus, history);
 
   await sb.from("messages").insert([
     { session_id: sessionId, role: "user", text, corrected_text: result.corrected_sentence },
-    { session_id: sessionId, role: "tutor", text: result.reply },
+    { session_id: sessionId, role: "tutor", text: result.spanish_help ? `${result.spanish_help}\n${result.reply}` : result.reply },
   ]);
   await saveMistakes(sb, result.corrections);
   await saveVocab(sb, result.new_vocab.map((v: Any) => ({ term: v.term, translation_es: v.translation_es, example: v.example })));
   await sb.from("sessions").update({ turns: (session.turns ?? 0) + 1, level_estimate: result.level_signal }).eq("id", sessionId);
 
-  return { user_text: text, ...result };
+  return { user_text: text, user_lang: lang, ...result };
 }
 
 async function endSession(sb: SupabaseClient, sessionId: string) {
@@ -198,6 +202,7 @@ async function tutorTurn(sb: SupabaseClient, profile: Any, mode: string, topic: 
   });
   return {
     reply: String(out.reply ?? "Sorry, can you say that again?"),
+    spanish_help: typeof out.spanish_help === "string" && out.spanish_help.trim() ? out.spanish_help.trim() : null,
     corrections: Array.isArray(out.corrections) ? out.corrections.slice(0, 3) : [],
     corrected_sentence: out.corrected_sentence ?? null,
     corrected_sentence_es: out.corrected_sentence ? (out.corrected_sentence_es ?? null) : null,
@@ -306,6 +311,61 @@ async function checkAnswer(sb: SupabaseClient, body: Record<string, Any>) {
 }
 
 // =====================================================================
+// VOZ NATURAL (Azure AI Speech)
+// Plan gratuito F0: 500.000 caracteres/mes de voces neuronales.
+// Las voces "Multilingual" hablan inglés y castellano con la misma voz.
+// =====================================================================
+const AZURE_VOICES = [
+  "en-US-AvaMultilingualNeural", "en-US-AndrewMultilingualNeural", "en-US-EmmaMultilingualNeural",
+  "en-US-BrianMultilingualNeural", "en-GB-AdaMultilingualNeural", "en-GB-OllieMultilingualNeural",
+];
+const MAX_TTS_CHARS = 2500;
+
+const xmlEsc = (s: string) => s.replace(/[<>&"']/g, (c) =>
+  ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&apos;" }[c]!));
+
+async function tts(body: Record<string, Any>): Promise<Response> {
+  const key = Deno.env.get("AZURE_SPEECH_KEY");
+  const region = Deno.env.get("AZURE_SPEECH_REGION") ?? "westeurope";
+  if (!key) throw new HttpError(501, "Voz natural no configurada (falta AZURE_SPEECH_KEY)");
+
+  const segments = (Array.isArray(body.segments) ? body.segments : [])
+    .map((x: Any) => ({ lang: x?.lang === "es" ? "es-ES" : "en-US", text: String(x?.text ?? "").trim() }))
+    .filter((x: Any) => x.text);
+  const chars = segments.reduce((n: number, x: Any) => n + x.text.length, 0);
+  if (!chars) throw new HttpError(400, "Texto vacío");
+  if (chars > MAX_TTS_CHARS) throw new HttpError(413, "Texto demasiado largo");
+
+  const voice = AZURE_VOICES.includes(String(body.voice)) ? String(body.voice) : AZURE_VOICES[0];
+  const r = Math.min(Math.max(Number(body.rate) || 1, 0.5), 1.5);
+  const pct = `${r >= 1 ? "+" : ""}${Math.round((r - 1) * 100)}%`;
+
+  const ssml = `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="en-US"><voice name="${voice}">` +
+    segments.map((x: Any) => `<lang xml:lang="${x.lang}"><prosody rate="${pct}">${xmlEsc(x.text)}</prosody></lang>`).join(" ") +
+    `</voice></speak>`;
+
+  const res = await fetch(`https://${region}.tts.speech.microsoft.com/cognitiveservices/v1`, {
+    method: "POST",
+    headers: {
+      "Ocp-Apim-Subscription-Key": key,
+      "Content-Type": "application/ssml+xml",
+      "X-Microsoft-OutputFormat": "audio-24khz-48kbitrate-mono-mp3",
+      "User-Agent": "speak-up",
+    },
+    body: ssml,
+  });
+  if (!res.ok) {
+    console.error("Azure TTS error", res.status, await res.text());
+    // 429 = cuota del plan gratuito agotada o demasiadas peticiones → la app usa la voz del sistema
+    throw new HttpError(res.status === 429 ? 429 : 502, `Error de la voz natural (${res.status})`);
+  }
+  console.log("tts_chars", chars);
+  return new Response(await res.arrayBuffer(), {
+    headers: { ...CORS, "Content-Type": "audio/mpeg", "Cache-Control": "private, max-age=31536000" },
+  });
+}
+
+// =====================================================================
 // Helpers
 // =====================================================================
 async function getProfile(sb: SupabaseClient) {
@@ -360,19 +420,21 @@ async function claude(opts: {
   return block.input;
 }
 
-async function transcribe(audio: File, glossary: string[]): Promise<string> {
+async function transcribe(audio: File, glossary: string[], lang: "en" | "es" = "en"): Promise<string> {
   const apiKey = Deno.env.get("OPENAI_API_KEY");
   if (!apiKey) throw new HttpError(500, "Falta OPENAI_API_KEY en los secrets (o usa el reconocimiento del iPhone)");
   if (audio.size > MAX_AUDIO_BYTES) throw new HttpError(413, "Audio demasiado largo");
   if (audio.size < 1500) return "";
 
   // El "prompt" orienta a Whisper: glosario + estilo literal (con errores y muletillas)
-  const prompt = `${glossary.join(", ")}. Umm, yesterday I go to the office and, uh, the server are down.`;
+  const prompt = lang === "es"
+    ? `${glossary.join(", ")}. Oye, ¿cómo se dice "copia de seguridad" en inglés?`
+    : `${glossary.join(", ")}. Umm, yesterday I go to the office and, uh, the server are down.`;
   const ext = audio.type.includes("mp4") ? "mp4" : audio.type.includes("ogg") ? "ogg" : "webm";
   const fd = new FormData();
   fd.append("file", audio, `speech.${ext}`);
   fd.append("model", STT_MODEL);
-  fd.append("language", "en");
+  fd.append("language", lang);
   fd.append("prompt", prompt);
   fd.append("response_format", "json");
 

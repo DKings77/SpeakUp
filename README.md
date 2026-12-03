@@ -52,6 +52,7 @@ speak-up/
 npx supabase login
 npx supabase link --project-ref TU_PROJECT_REF
 npx supabase secrets set ANTHROPIC_API_KEY=sk-ant-...
+npx supabase secrets set AZURE_SPEECH_KEY=... AZURE_SPEECH_REGION=westeurope   # voz natural (ver "Voz")
 npx supabase functions deploy tutor
 ```
 Opcional: `OPENAI_API_KEY` solo si quieres Whisper (en la app de iPhone **no hace falta**: usa el reconocimiento de Apple, gratis).
@@ -78,7 +79,22 @@ npx serve public      # http://localhost:3000 → usa Edge (voces "Natural")
 O publícalo en Netlify (directorio `public`) para tener una URL.
 
 ## Voz
-- **iPhone (app)**: reconocimiento de voz de Apple + voces de iOS. Para que Sam suene mejor: Ajustes → Accesibilidad → Contenido leído → Voces → Inglés → descarga una voz *mejorada/premium* (Ava, Evan…) y elígela en Ajustes de la app.
+- **Voz natural de Sam (Azure AI Speech, recomendada)**: voces neuronales *Multilingual* (Ava, Andrew, Emma, Brian, Ada, Ollie)
+  que hablan inglés y castellano con la misma voz. Plan **F0 gratuito: 500.000 caracteres/mes** (30 min/día ≈ 250.000).
+  Los audios se guardan en caché en el dispositivo: repetir 🔊 no gasta cupo.
+  Si Azure no está configurado o se agota el cupo, la app usa sola la voz del sistema.
+  Configuración (una vez):
+  1. portal.azure.com → *Create a resource* → **Speech** (Azure AI services) → región **West Europe**, plan **Free F0**.
+  2. *Keys and Endpoint* → copia **KEY 1**.
+  3. PowerShell, en la carpeta del proyecto:
+     ```powershell
+     npx supabase secrets set AZURE_SPEECH_KEY=TU_KEY_1 AZURE_SPEECH_REGION=westeurope
+     npx supabase functions deploy tutor
+     ```
+  4. En la app: Ajustes → *Tipo de voz* → Natural, elige la voz y pulsa 🔊 Probar voz.
+- **Preguntar en castellano**: en la conversación, mantén **🇪🇸** y pregunta ("no me sale *copia de seguridad*, ¿cómo se dice?").
+  Sam te contesta en castellano, con las palabras en inglés pronunciadas en inglés, y te invita a decirlo tú.
+- **Voz del sistema (iPhone)**: Ajustes → Accesibilidad → Contenido leído → Voces → Inglés → descarga una voz *mejorada/premium* (Ava, Evan…) y elígela en Ajustes de la app.
 - **PC**: Web Speech API en Edge/Chrome (gratis).
 - Mantén pulsado 🎤 mientras hablas (en el PC también vale la barra espaciadora en la conversación).
 
@@ -89,6 +105,7 @@ O publícalo en Netlify (directorio `public`) para tener una URL.
 | Lecciones (una vez por unidad, ~60 en total) | ~1 en total |
 | Escucha (generar audio + corregir respuestas) | ~1-2 |
 | Reconocimiento de voz en iPhone | 0 |
+| Voz natural de Sam (Azure F0, hasta 500.000 caracteres/mes) | 0 |
 | GitHub Actions (repo privado: 200 min de Mac gratis/mes ≈ 15-20 compilaciones) | 0 |
 
 Pon un **límite de gasto** en console.anthropic.com.

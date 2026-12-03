@@ -157,7 +157,10 @@
   </header>
   <div id="chat" class="chat" aria-live="polite"></div>
   <footer class="talk-controls">
-    <div class="hf-row"><button class="hf-btn" id="btn-handsfree" type="button">🙌 Manos libres: OFF</button></div>
+    <div class="hf-row">
+      <button class="hf-btn" id="btn-handsfree" type="button">🙌 Manos libres: OFF</button>
+      <button class="hf-btn es-btn" id="btn-spanish" type="button">🇪🇸 Mantén y pregunta en castellano</button>
+    </div>
     <div id="live-text" class="live-text" hidden></div>
     <form id="type-form" class="type-form" hidden>
       <input id="type-input" type="text" placeholder="Escribe en inglés…" autocomplete="off">
@@ -211,7 +214,16 @@
     <label>Velocidad de voz: <strong id="set-rate-val">0.8</strong>
       <input id="set-rate" type="range" min="0.5" max="1.2" step="0.05">
     </label>
-    <label>Voz de Sam
+    <label>Tipo de voz (en este dispositivo)
+      <select id="set-tts-engine">
+        <option value="azure">Natural (Azure, gratis hasta 500.000 caracteres/mes)</option>
+        <option value="system">Del sistema (sin conexión, más robótica)</option>
+      </select>
+    </label>
+    <label id="lbl-azure-voice">Voz natural de Sam
+      <select id="set-azure-voice"></select>
+    </label>
+    <label id="lbl-system-voice">Voz del sistema
       <select id="set-voice"></select>
     </label>
     <button type="button" class="btn" id="btn-test-voice">🔊 Probar voz</button>

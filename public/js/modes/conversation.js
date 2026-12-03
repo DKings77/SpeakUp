@@ -2,7 +2,7 @@
 // Hablar con Sam: conversación libre, mis temas, role-play y práctica de unidad
 // =====================================================================
 import { $, esc, show, toast, correctionHTML, vocabHTML } from "../ui.js";
-import { getListener, speak, stopSpeaking, releaseMic } from "../speech.js";
+import { getListener, speak, speakSegments, splitMixed, stopSpeaking, releaseMic } from "../speech.js";
 import { state, engine, ttsOpts, logToday } from "../state.js";
 import * as api from "../tutor.js";
 
@@ -12,6 +12,8 @@ const HF_NO_SPEECH_MS = 15000; // manos libres: si no hablas en 15 s, se pausa
 const st = {
   sessionId: null, engine: "webspeech", listener: null,
   recording: false, busy: false, t0: 0, startedAt: 0, timer: null,
+  recLang: "en", // "es" cuando hablas con el botón 🇪🇸
+  sayTok: 0,     // cambia al interrumpir a Sam
   turns: 0, corrections: [], vocab: [],
   hideText: localGet("hideTutorText") === "1",
   // Manos libres
@@ -49,6 +51,23 @@ export function initConversation() {
     if (!st.handsFree) finishRecording();
   });
 
+  // 🇪🇸 Hablar en castellano (cuando no te sale en inglés): Sam te contesta en castellano
+  const es = $("#btn-spanish");
+  es.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    if (!st.sessionId || st.busy) return;
+    if (st.handsFree) {
+      if (st.recording && st.recLang === "es") return finishRecording(); // segundo toque = enviar ya
+      if (st.recording) { st.recording = false; stopVad(); st.listener.abort(); $("#btn-talk").classList.remove("recording"); showLive(""); }
+      st.paused = false;
+      return beginRecording("es");
+    }
+    es.setPointerCapture?.(e.pointerId);
+    beginRecording("es");
+  });
+  ["pointerup", "pointercancel"].forEach((ev) => es.addEventListener(ev, () => { if (!st.handsFree && st.recLang === "es") finishRecording(); }));
+  es.addEventListener("contextmenu", (e) => e.preventDefault());
+
   $("#btn-handsfree").addEventListener("click", toggleHandsFree);
   renderHandsFreeBtn();
 
@@ -66,7 +85,7 @@ export function initConversation() {
     st.hideText = !st.hideText;
     localSet("hideTutorText", st.hideText ? "1" : "0");
     toast(st.hideText ? "Texto de Sam oculto: toca la burbuja para verlo" : "Texto de Sam visible");
-    document.querySelectorAll(".bubble.tutor").forEach((b) => b.classList.toggle("hidden-text", st.hideText));
+    document.querySelectorAll(".bubble.tutor:not(.es)").forEach((b) => b.classList.toggle("hidden-text", st.hideText));
   });
   $("#btn-end").addEventListener("click", endConversation);
 }
@@ -75,7 +94,7 @@ export function initConversation() {
 export async function startConversation(mode, topic, label, focus = null) {
   Object.assign(st, { sessionId: null, turns: 0, corrections: [], vocab: [] });
   st.engine = engine();
-  st.listener = getListener(st.engine, showLive);
+  st.listener = getListener(st.engine, showLive, "en");
 
   $("#chat").innerHTML = "";
   $("#talk-topic").textContent = label;
@@ -106,13 +125,18 @@ export async function startConversation(mode, topic, label, focus = null) {
   autoListen();
 }
 
-async function beginRecording() {
+async function beginRecording(lang = "en") {
   if (st.busy || st.recording || !st.sessionId) return;
   stopSpeaking();
+  st.sayTok++;
+  st.recLang = lang;
+  st.listener = getListener(st.engine, showLive, lang);
   st.recording = true;
   st.t0 = Date.now();
-  $("#btn-talk").classList.add("recording");
-  status(st.handsFree ? "🟢 Te escucho… habla cuando quieras" : "🔴 Te escucho… suelta para enviar");
+  $(lang === "es" ? "#btn-spanish" : "#btn-talk").classList.add("recording");
+  status(lang === "es"
+    ? (st.handsFree ? "🇪🇸 Dime en castellano qué no te sale… (toca 🇪🇸 para enviar)" : "🇪🇸 Te escucho en castellano… suelta para enviar")
+    : st.handsFree ? "🟢 Te escucho… habla cuando quieras" : "🔴 Te escucho… suelta para enviar");
   try {
     await st.listener.start();
     if (st.handsFree && st.recording) startVad();
@@ -120,6 +144,7 @@ async function beginRecording() {
     st.recording = false;
     stopVad();
     $("#btn-talk").classList.remove("recording");
+    $("#btn-spanish").classList.remove("recording");
     status("");
     toast(e.name === "NotAllowedError" ? "Permite el micrófono para poder hablar" : e.message);
     if (st.handsFree) pauseHandsFree();
@@ -131,7 +156,9 @@ async function finishRecording() {
   st.recording = false;
   stopVad();
   $("#btn-talk").classList.remove("recording");
+  $("#btn-spanish").classList.remove("recording");
   showLive("");
+  const lang = st.recLang;
 
   if (!st.handsFree && Date.now() - st.t0 < MIN_HOLD_MS) {
     st.listener.abort();
@@ -147,15 +174,15 @@ async function finishRecording() {
       // Con Whisper enviamos el audio directamente: una sola llamada (transcribe + responde)
       const blob = await st.listener.stopRaw();
       if (!blob || blob.size < 1500) return notHeard();
-      userBubble = addUserBubble("…");
-      res = await api.sendAudio(st.sessionId, blob);
+      userBubble = addUserBubble("…", lang);
+      res = await api.sendAudio(st.sessionId, blob, lang);
       if (res.empty) { userBubble.remove(); return notHeard(); }
       userBubble.querySelector(".text").textContent = res.user_text;
     } else {
       const text = await st.listener.stop();
       if (!text) return notHeard();
-      userBubble = addUserBubble(text);
-      res = await api.sendText(st.sessionId, text);
+      userBubble = addUserBubble(text, lang);
+      res = await api.sendText(st.sessionId, text, lang);
     }
     await handleResult(res, userBubble);
   } catch (e) {
@@ -176,8 +203,9 @@ function notHeard() {
 
 async function sendTyped(text) {
   if (st.busy || !st.sessionId) return;
-  if (st.recording) { st.recording = false; stopVad(); st.listener.abort(); $("#btn-talk").classList.remove("recording"); showLive(""); }
+  if (st.recording) { st.recording = false; stopVad(); st.listener.abort(); $("#btn-talk").classList.remove("recording"); $("#btn-spanish").classList.remove("recording"); showLive(""); }
   stopSpeaking();
+  st.sayTok++;
   setBusy(true, "🤔 Pensando…");
   const userBubble = addUserBubble(text);
   try {
@@ -223,11 +251,21 @@ async function handleResult(res, userBubble) {
     card.querySelector("button").onclick = () => say(res.hint.model_sentence);
   }
 
+  // Le preguntaste en castellano: Sam te contesta primero en castellano
+  if (res.spanish_help) addSpanishBubble(res.spanish_help);
   addTutorBubble(res.reply);
   status("🔊 Sam está hablando… (pulsa para interrumpir)");
   st.busy = false;
   $("#btn-talk").classList.remove("busy");
+  const tok = ++st.sayTok;
+  if (res.spanish_help) {
+    await speakSegments(splitMixed(res.spanish_help), ttsOpts());
+    if (tok !== st.sayTok) return; // le has interrumpido
+    await new Promise((r) => setTimeout(r, 350));
+    if (tok !== st.sayTok) return;
+  }
   await say(res.reply);
+  if (tok !== st.sayTok) return;
   st.emptyTries = 0;
   if (st.handsFree) autoListen();
   else if (!st.recording && !st.busy) status("Mantén pulsado para hablar");
@@ -251,7 +289,7 @@ function handsFreeTap() {
 }
 
 function pauseHandsFree(msg) {
-  if (st.recording) { st.recording = false; st.listener.abort(); $("#btn-talk").classList.remove("recording"); showLive(""); }
+  if (st.recording) { st.recording = false; st.listener.abort(); $("#btn-talk").classList.remove("recording"); $("#btn-spanish").classList.remove("recording"); showLive(""); }
   stopVad();
   st.paused = true;
   status(msg ?? "⏸ Manos libres en pausa · toca 🎤 para seguir");
@@ -266,7 +304,7 @@ function toggleHandsFree() {
     st.paused = false; st.emptyTries = 0;
     autoListen();
   } else {
-    if (st.recording) { st.recording = false; stopVad(); st.listener.abort(); $("#btn-talk").classList.remove("recording"); showLive(""); }
+    if (st.recording) { st.recording = false; stopVad(); st.listener.abort(); $("#btn-talk").classList.remove("recording"); $("#btn-spanish").classList.remove("recording"); showLive(""); }
     st.paused = false;
     if (!st.busy) status("Mantén pulsado para hablar");
   }
@@ -277,6 +315,7 @@ function renderHandsFreeBtn() {
   b.textContent = st.handsFree ? "🙌 Manos libres: ON" : "🙌 Manos libres: OFF";
   b.classList.toggle("on", st.handsFree);
   $("#btn-talk").setAttribute("aria-label", st.handsFree ? "Tocar para enviar o reanudar" : "Mantén pulsado para hablar");
+  $("#btn-spanish").textContent = st.handsFree ? "🇪🇸 Toca y pregunta en castellano" : "🇪🇸 Mantén y pregunta en castellano";
 }
 
 function startVad() {
@@ -360,10 +399,22 @@ function addTutorBubble(text) {
   append(b);
 }
 
-function addUserBubble(text) {
+/** Burbuja de Sam en castellano; las partes en inglés ([[...]]) en negrita y con 🔊 */
+function addSpanishBubble(text) {
   const b = document.createElement("div");
-  b.className = "bubble user";
-  b.innerHTML = `<div class="text">${esc(text)}</div>`;
+  b.className = "bubble tutor es";
+  const html = esc(text).replace(/\[\[(.+?)\]\]/g, (_, en) => `<strong class="en">${en}</strong>`);
+  b.innerHTML = `<small class="lang-tag">🇪🇸 Sam te ayuda</small><div class="text">${html}</div>
+    <div class="actions"><button class="mini" aria-label="Repetir">🔊</button></div>`;
+  b.querySelector("button").onclick = () => speakSegments(splitMixed(text), ttsOpts());
+  b.querySelectorAll("strong.en").forEach((x) => { x.onclick = () => say(x.textContent); x.title = "Escuchar"; });
+  append(b);
+}
+
+function addUserBubble(text, lang = "en") {
+  const b = document.createElement("div");
+  b.className = "bubble user" + (lang === "es" ? " es" : "");
+  b.innerHTML = `${lang === "es" ? `<small class="lang-tag">🇪🇸 en castellano</small>` : ""}<div class="text">${esc(text)}</div>`;
   append(b);
   return b;
 }

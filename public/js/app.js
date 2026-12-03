@@ -5,7 +5,10 @@ import { currentSession, login, logout, sb } from "./auth.js";
 import { $, esc, show, toast } from "./ui.js";
 import { FREETALK_TOPICS, ROLEPLAY_TOPICS, SUPABASE_URL } from "./config.js";
 import { UNITS } from "./curriculum.js";
-import { englishVoices, speak, unlockAudio, pickEngine, engineLabel, isNative } from "./speech.js";
+import {
+  englishVoices, speak, unlockAudio, pickEngine, engineLabel, isNative,
+  AZURE_VOICES, ttsEngine, azureVoice, setTtsPrefs,
+} from "./speech.js";
 import {
   state, loadProfile, updateProfile, loadUnitProgress, completedCount, nextUnit, getToday, ttsOpts,
 } from "./state.js";
@@ -224,19 +227,33 @@ async function fillSettings() {
   $("#set-voice").innerHTML = `<option value="">Automática (la mejor disponible)</option>` +
     voices.map((v) => `<option value="${esc(v.name)}">${esc(v.name)} (${esc(v.lang)})</option>`).join("");
   $("#set-voice").value = p.tts_voice ?? "";
+
+  $("#set-tts-engine").value = ttsEngine();
+  $("#set-azure-voice").innerHTML = AZURE_VOICES.map((v) => `<option value="${esc(v.id)}">${esc(v.label)}</option>`).join("");
+  $("#set-azure-voice").value = azureVoice();
+  syncVoiceFields();
+}
+
+function syncVoiceFields() {
+  const azure = $("#set-tts-engine").value === "azure";
+  $("#lbl-azure-voice").hidden = !azure;
+  $("#lbl-system-voice").hidden = azure;
 }
 
 function wireSettings() {
+  $("#set-tts-engine").addEventListener("change", syncVoiceFields);
   $("#set-rate").addEventListener("input", (e) => ($("#set-rate-val").textContent = e.target.value));
   $("#btn-test-voice").addEventListener("click", () => {
     unlockAudio();
     speak("Hi David! I'm Sam, your English tutor. How are you today?", {
       rate: Number($("#set-rate").value), voiceName: $("#set-voice").value || null,
+      engine: $("#set-tts-engine").value, azureVoiceId: $("#set-azure-voice").value,
     });
   });
   $("#settings-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     try { localStorage.setItem("hfSilence", $("#set-hfsilence").value); } catch { /* ignore */ }
+    setTtsPrefs({ engine: $("#set-tts-engine").value, voice: $("#set-azure-voice").value });
     try {
       await updateProfile({
         level: $("#set-level").value,

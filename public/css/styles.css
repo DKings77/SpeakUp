@@ -282,3 +282,11 @@ input[type=range] { padding: 0; accent-color: var(--primary); }
 .hf-btn.on { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); }
 .bubble .fixed-es { margin-top: 4px; font-size: .88rem; opacity: .9; }
 .bubble .fixed-why { margin-top: 4px; font-size: .88rem; opacity: .9; font-style: italic; }
+
+/* ============ v4 · Preguntar en castellano ============ */
+.hf-row { gap: 8px; flex-wrap: wrap; }
+.hf-btn.es-btn { touch-action: none; user-select: none; -webkit-user-select: none; }
+.hf-btn.es-btn.recording { background: var(--rec); border-color: var(--rec); color: #fff; animation: pulse 1.2s infinite; }
+.bubble .lang-tag { display: block; font-size: .72rem; font-weight: 600; opacity: .75; margin-bottom: 2px; }
+.bubble.tutor.es { background: var(--warn-bg); }
+.bubble.tutor.es strong.en { cursor: pointer; text-decoration: underline dotted; }
