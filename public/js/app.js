@@ -38,6 +38,7 @@ async function boot() {
 
   if (await currentSession()) await enterApp();
   else show("login");
+  window.__speakupBooted = true;
 }
 
 async function enterApp() {

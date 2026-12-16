@@ -1,10 +1,10 @@
 // Service worker: guarda la interfaz para que abra rápido.
 // Las llamadas a Supabase / tutor nunca se cachean.
-const VERSION = "speakup-v5";
+const VERSION = "speakup-v6";
 const SHELL = [
   "./", "index.html", "css/styles.css", "manifest.webmanifest",
   "js/app.js", "js/auth.js", "js/config.js", "js/speech.js", "js/tutor.js", "js/ui.js",
-  "js/state.js", "js/curriculum.js",
+  "js/state.js", "js/curriculum.js", "js/vendor/supabase.js",
   "js/modes/conversation.js", "js/modes/review.js", "js/modes/course.js", "js/modes/listening.js",
   "icons/icon.svg", "icons/icon-192.png", "icons/icon-512.png",
 ];
