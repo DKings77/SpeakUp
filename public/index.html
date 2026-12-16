@@ -26,6 +26,15 @@
       <input id="login-pass" type="password" placeholder="Contraseña" autocomplete="current-password" required>
       <button class="btn primary" type="submit">Entrar</button>
       <p id="login-error" class="error" hidden></p>
+      <button class="btn ghost" type="button" id="btn-forgot">¿Has olvidado la contraseña?</button>
+      <p id="login-info" class="muted" hidden></p>
+    </form>
+    <form id="newpass-form" class="stack" hidden>
+      <p><b>Pon tu contraseña nueva</b></p>
+      <input id="newpass-1" type="password" placeholder="Contraseña nueva (mín. 8)" autocomplete="new-password" required minlength="8">
+      <input id="newpass-2" type="password" placeholder="Repítela" autocomplete="new-password" required minlength="8">
+      <button class="btn primary" type="submit">Guardar y entrar</button>
+      <p id="newpass-error" class="error" hidden></p>
     </form>
   </div>
 </section>
@@ -255,6 +264,14 @@
     <button class="btn primary" type="submit">Guardar</button>
     <p id="settings-msg" class="muted" hidden></p>
   </form>
+  <details class="card">
+    <summary>🔑 Cambiar contraseña</summary>
+    <form id="chpass-form" class="stack">
+      <input id="chpass-1" type="password" placeholder="Contraseña nueva (mín. 8)" autocomplete="new-password" required minlength="8">
+      <input id="chpass-2" type="password" placeholder="Repítela" autocomplete="new-password" required minlength="8">
+      <button class="btn primary" type="submit">Cambiar contraseña</button>
+    </form>
+  </details>
   <button class="btn ghost block" id="btn-logout">Cerrar sesión</button>
 </section>
 

@@ -1,7 +1,7 @@
 // =====================================================================
 // Speak Up · arranque, pestañas, "Hoy", "Hablar" y ajustes
 // =====================================================================
-import { currentSession, login, logout, sb } from "./auth.js";
+import { currentSession, login, logout, sb, cameFromRecovery, sendPasswordReset, updatePassword } from "./auth.js";
 import { $, esc, show, toast } from "./ui.js";
 import { FREETALK_TOPICS, ROLEPLAY_TOPICS, SUPABASE_URL } from "./config.js";
 import { UNITS } from "./curriculum.js";
@@ -36,7 +36,8 @@ async function boot() {
 
   if (!isNative && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 
-  if (await currentSession()) await enterApp();
+  if (cameFromRecovery && await currentSession()) showNewPassword();
+  else if (await currentSession()) await enterApp();
   else show("login");
   window.__speakupBooted = true;
 }
@@ -207,6 +208,36 @@ function wireLogin() {
       $("#login-error").hidden = false;
     }
   });
+  $("#btn-forgot").addEventListener("click", async () => {
+    const email = $("#login-email").value.trim();
+    $("#login-error").hidden = true;
+    if (!email) { $("#login-error").textContent = "Escribe primero tu email"; $("#login-error").hidden = false; return; }
+    try {
+      await sendPasswordReset(email);
+      $("#login-info").textContent = `📧 Te he enviado un email a ${email}. Ábrelo en este PC y pulsa el enlace para poner una contraseña nueva.`;
+      $("#login-info").hidden = false;
+    } catch (err) { $("#login-error").textContent = err.message; $("#login-error").hidden = false; }
+  });
+  $("#newpass-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("#newpass-error").hidden = true;
+    try {
+      if ($("#newpass-1").value !== $("#newpass-2").value) throw new Error("Las dos contraseñas no coinciden");
+      await updatePassword($("#newpass-1").value);
+      $("#newpass-form").hidden = true; $("#login-form").hidden = false;
+      toast("Contraseña cambiada ✅");
+      await enterApp();
+    } catch (err) { $("#newpass-error").textContent = err.message; $("#newpass-error").hidden = false; }
+  });
+  $("#chpass-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      if ($("#chpass-1").value !== $("#chpass-2").value) throw new Error("Las dos contraseñas no coinciden");
+      await updatePassword($("#chpass-1").value);
+      $("#chpass-form").reset();
+      toast("Contraseña cambiada ✅");
+    } catch (err) { toast(err.message); }
+  });
   $("#btn-logout").addEventListener("click", async () => { await logout(); show("login"); });
 }
 
@@ -271,3 +302,11 @@ function wireSettings() {
 }
 
 boot();
+
+/** Tras abrir el enlace del email de recuperación: pedir la contraseña nueva */
+function showNewPassword() {
+  show("login");
+  $("#login-form").hidden = true;
+  $("#newpass-form").hidden = false;
+  history.replaceState(null, "", location.pathname);
+}
